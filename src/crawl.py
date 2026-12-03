@@ -77,8 +77,9 @@ def words(s):
 
 
 def open_db(path):
-    db = sqlite3.connect(path, timeout=60, check_same_thread=False)
+    db = sqlite3.connect(path, timeout=300, isolation_level=None, check_same_thread=False)
     db.execute("pragma journal_mode=wal")
+    db.execute("pragma synchronous=normal")
     db.execute("""create table if not exists site (
         host text primary key, src text, status text, checked integer default 0, via text,
         title text, descr text, lang text, terms blob)""")
@@ -99,8 +100,9 @@ def load_seeds(db, seed_dir):
     for path in sorted(glob.glob(os.path.join(seed_dir, "*.txt"))):
         src = os.path.splitext(os.path.basename(path))[0]
         rows = [(base(h), src) for h in open(path, encoding="utf-8").read().split() if "." in h]
+        db.execute("begin")
         n += db.executemany("insert or ignore into site (host, src) values (?, ?)", rows).rowcount
-    db.commit()
+        db.execute("commit")
     return n
 
 
@@ -402,7 +404,10 @@ class Crawler:
         pending = self.db.execute("select count(*) from site where status is null").fetchone()[0]
         if pending < self.args.queue:
             rows = [(h, "link") for h in dict.fromkeys(self.found)]
-            self.db.executemany("insert or ignore into site (host, src) values (?, ?)", rows)
+            with self.lock:
+                self.db.execute("begin")
+                self.db.executemany("insert or ignore into site (host, src) values (?, ?)", rows)
+                self.db.execute("commit")
         self.found = []
         self.db.commit()
 
@@ -464,6 +469,23 @@ def build(db, big, adult, out_dir, min_shard):
         sizes[shard] += 1
     for f in files.values():
         f.close()
+    adult_df, adult_n = Counter(), 0
+    has_adult = db.execute("select count(*) from sqlite_master where name='adult_site'").fetchone()[0]
+    if has_adult:
+        for (blob,) in db.execute("select terms from adult_site"):
+            adult_df.update(json.loads(zlib.decompress(blob)).keys())
+            adult_n += 1
+    if adult_n:
+        with gzip.open(os.path.join(out_dir, "index-adult.tsv.gz"), "wt", encoding="utf-8", compresslevel=9) as f:
+            for host, lang, blob in db.execute("select host, lang, terms from adult_site order by host"):
+                if is_big(host, big):
+                    continue
+                tf = json.loads(zlib.decompress(blob))
+                sc = {w: (1 + math.log(c)) * math.log(adult_n / adult_df[w]) for w, c in tf.items()
+                      if adult_df[w] < adult_n * 0.2}
+                top = [w for w, _ in sorted(sc.items(), key=lambda x: -x[1])[:32]]
+                f.write("%s\t\t\t%s\t%s\n" % (host, lang or "", " ".join(top)))
+                sizes["adult"] += 1
     counts = dict(db.execute("select coalesce(status,'queued'), count(*) from site group by 1").fetchall())
     stats = {"sites": len(seen), "files": {"index-%s.tsv.gz" % k: v for k, v in sizes.most_common()}, "hosts": counts,
              "built": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
