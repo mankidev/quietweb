@@ -13,4 +13,4 @@ ExecStart=/var/lib/quietweb/venv/bin/python /var/lib/quietweb/repo/src/ccindex.p
 TimeoutStartSec=24h
 Nice=15
 IOSchedulingClass=idle
-MemoryMax=700M
+MemoryMax=900M

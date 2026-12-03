@@ -166,6 +166,7 @@ def is_adult(host, path):
     db = getattr(adult_local, "db", None)
     if db is None:
         db = adult_local.db = sqlite3.connect("file:%s?mode=ro" % path, uri=True)
+        db.execute("pragma cache_size=-256")
     parts = host.split(".")
     names = [".".join(parts[i:]) for i in range(len(parts) - 1)]
     q = "select 1 from adult where host in (%s) limit 1" % ",".join("?" * len(names))

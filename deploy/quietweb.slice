@@ -2,6 +2,6 @@
 Description=quietweb resource limits
 
 [Slice]
-MemoryHigh=1000M
-MemoryMax=1200M
+MemoryHigh=1500M
+MemoryMax=1700M
 CPUQuota=100%
