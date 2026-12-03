@@ -21,7 +21,7 @@ import zipfile
 import zlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
@@ -184,11 +184,19 @@ def get(url, limit=1_500_000, timeout=6):
     return r, raw.decode("utf-8", "replace")
 
 
+def unreachable(e):
+    if isinstance(e, HTTPError):
+        return False
+    if isinstance(e, URLError):
+        return not isinstance(e.reason, ssl.SSLError)
+    return isinstance(e, (TimeoutError, ConnectionError, OSError)) and not isinstance(e, ssl.SSLError)
+
+
 def robots_rules(host):
     try:
-        _, body = get("https://" + host + "/robots.txt", 200_000, 4)
-    except Exception:
-        return []
+        _, body = get("https://" + host + "/robots.txt", 200_000, 5)
+    except Exception as e:
+        return None if unreachable(e) else []
     groups, agents, rules, last_ua = {}, [], [], False
     for line in body.splitlines():
         line = line.split("#")[0].strip()
@@ -231,11 +239,13 @@ def plain(host):
                 return None, "nothtml"
             return r.geturl(), body
         except HTTPError as e:
-            last = "http%d" % e.code
             if e.code in (403, 429, 503):
                 return None, "blocked"
+            return None, "http%d" % e.code
         except Exception as e:
             last = type(e).__name__
+            if unreachable(e):
+                return None, last
     return None, last
 
 
@@ -352,6 +362,9 @@ class Crawler:
                 self.save(host, "adult")
                 return None
             rules = robots_rules(host)
+            if rules is None:
+                self.save(host, "dead")
+                return None
             if not allowed(rules, "/"):
                 self.save(host, "optout")
                 return None
@@ -503,7 +516,7 @@ def main():
     ap.add_argument("--state", default="/var/lib/quietweb")
     ap.add_argument("--repo", default="/var/lib/quietweb/repo")
     ap.add_argument("--batch", type=int, default=3000)
-    ap.add_argument("--threads", type=int, default=200)
+    ap.add_argument("--threads", type=int, default=100)
     ap.add_argument("--browsers", type=int, default=2)
     ap.add_argument("--tag-pages", type=int, default=3)
     ap.add_argument("--min-shard", type=int, default=2000)
