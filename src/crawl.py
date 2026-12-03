@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import ssl
 import subprocess
+import tarfile
 import threading
 import time
 import unicodedata
@@ -44,6 +45,13 @@ giris kayit uye ol yap tikla devam detay detaylar tumu hepsi yeni son ilk tr com
 with you your are this that from our all not have has was can will more about home contact menu search login sign up
 privacy policy terms cookie cookies copyright reserved rights page click here read view get new site of to in on is it by
 at or as be an we us if no yes de la le el en et des les du un une der die das und mit von zu ist""".split())
+
+ADULT_HOST = re.compile(r"porn|xxx|hentai|nsfw|escort|fuck|nude|milf|camgirl|erotic|bdsm|fetish|sexcam|onlyfans|"
+                        r"(^|[.-])sex|seks|sikis|jav[.-]|tube8|xhamster|xvideos|redtube|chaturbate", re.I)
+ADULT_TEXT = re.compile(r"\b(porn\w*|xxx|hentai|nsfw|escort|fuck\w*|nude|milf|erotic|bdsm|fetish|sex videos?|"
+                        r"free sex|sex cams?|live cams?|seks|sikis|18\+ only|adults? only|onlyfans)\b", re.I)
+UT1 = "https://dsi.ut-capitole.fr/blacklists/download/adult.tar.gz"
+adult_local = threading.local()
 
 TAGPATH = re.compile(r"/(category|categories|kategori|kategoriler|tag|tags|etiket|etiketler|genre|genres|tur|turler|"
                      r"topics?|konu|konular|forums?|c|t|collections|koleksiyon|seri|series|archive|arsiv)(/|$)", re.I)
@@ -111,6 +119,55 @@ def big_sites(state_dir, top):
     if not os.path.exists(path):
         return set()
     return set(open(path).read().split()[:top])
+
+
+def adult_list(state_dir):
+    path = os.path.join(state_dir, "adult.db")
+    if os.path.exists(path) and time.time() - os.path.getmtime(path) < 30 * DAY:
+        return path
+    tmp, db_tmp = path + ".tar.gz", path + ".tmp"
+    try:
+        with urlopen(Request(UT1, headers={"User-Agent": UA}), timeout=120) as r, open(tmp, "wb") as f:
+            shutil.copyfileobj(r, f)
+        if os.path.exists(db_tmp):
+            os.remove(db_tmp)
+        db = sqlite3.connect(db_tmp)
+        db.execute("create table adult (host text primary key) without rowid")
+        with tarfile.open(tmp) as t:
+            member = next(m for m in t.getmembers() if m.name.endswith("/domains"))
+            batch = []
+            for line in t.extractfile(member):
+                h = line.decode("utf-8", "replace").strip().lower()
+                if h:
+                    batch.append((h,))
+                if len(batch) >= 50000:
+                    db.executemany("insert or ignore into adult values (?)", batch)
+                    batch = []
+            db.executemany("insert or ignore into adult values (?)", batch)
+        db.commit()
+        db.close()
+        os.replace(db_tmp, path)
+    except Exception as e:
+        print("adult list", type(e).__name__, flush=True)
+    finally:
+        for p in (tmp, db_tmp):
+            if os.path.exists(p):
+                os.remove(p)
+    return path if os.path.exists(path) else None
+
+
+def is_adult(host, path):
+    if ADULT_HOST.search(host):
+        return True
+    if path is None:
+        return False
+    db = getattr(adult_local, "db", None)
+    if db is None:
+        db = adult_local.db = sqlite3.connect("file:%s?mode=ro" % path, uri=True)
+    parts = host.split(".")
+    names = [".".join(parts[i:]) for i in range(len(parts) - 1)]
+    q = "select 1 from adult where host in (%s) limit 1" % ",".join("?" * len(names))
+    return db.execute(q, names).fetchone() is not None
 
 
 def is_big(host, big):
@@ -248,8 +305,8 @@ def count_terms(host, title, desc, text, anchors, extra):
 
 
 class Crawler:
-    def __init__(self, db, big, args):
-        self.db, self.big, self.args = db, big, args
+    def __init__(self, db, big, adult, args):
+        self.db, self.big, self.adult, self.args = db, big, adult, args
         self.lock = threading.Lock()
         self.found = []
         self.stats = Counter()
@@ -264,6 +321,9 @@ class Crawler:
     def accept(self, host, url, body, via, rules):
         final, title, desc, lang, text, links, anchors, tags = extract(url, body)
         head = fold(title + " " + desc + " " + text[:600])
+        if is_adult(final, self.adult) or ADULT_TEXT.search(title + " " + desc):
+            self.save(host, "adult")
+            return
         if PARKED.search(head) or len(text) < 200:
             self.save(host, "parked")
             return
@@ -282,12 +342,15 @@ class Crawler:
                 extra.append((sub_title, sub_text[:6000]))
                 links += [l for l in sub_links if l not in links]
         self.save(host, "ok", via, title, desc, lang, count_terms(final, title, desc, text, anchors, extra))
-        fresh = [l for l in links if not SKIP.search(l) and not is_big(l, self.big)][:30]
+        fresh = [l for l in links if not SKIP.search(l) and not is_big(l, self.big) and not is_adult(l, self.adult)][:30]
         with self.lock:
             self.found.extend(fresh)
 
     def one(self, host):
         try:
+            if is_adult(host, self.adult):
+                self.save(host, "adult")
+                return None
             rules = robots_rules(host)
             if not allowed(rules, "/"):
                 self.save(host, "optout")
@@ -355,11 +418,11 @@ def guess_lang(lang, title, desc):
     return "xx"
 
 
-def build(db, big, out_dir, min_shard):
+def build(db, big, adult, out_dir, min_shard):
     df, n, langs = Counter(), 0, Counter()
     for host, title, desc, lang, blob in db.execute(
             "select host, title, descr, lang, terms from site where status='ok' and terms is not null"):
-        if is_big(host, big):
+        if is_big(host, big) or is_adult(host, adult) or ADULT_TEXT.search((title or "") + " " + (desc or "")):
             continue
         df.update(json.loads(zlib.decompress(blob)).keys())
         langs[guess_lang(lang, title or "", desc or "")] += 1
@@ -372,7 +435,8 @@ def build(db, big, out_dir, min_shard):
     clean = lambda v, k: re.sub(r"[\t\r\n]+", " ", v or "").strip()[:k]
     for host, title, desc, lang, blob in db.execute(
             "select host, title, descr, lang, terms from site where status='ok' and terms is not null order by host"):
-        if is_big(host, big) or host in seen:
+        if is_big(host, big) or host in seen or is_adult(host, adult) or \
+                ADULT_TEXT.search((title or "") + " " + (desc or "")):
             continue
         seen.add(host)
         code = guess_lang(lang, title or "", desc or "")
@@ -455,7 +519,10 @@ def main():
     out_dir = os.path.join(args.state, "out")
     big = big_sites(args.state, args.big)
     print("seeds", load_seeds(db, os.path.join(args.repo, "src", "seeds")), "big", len(big), flush=True)
-    crawler = Crawler(db, big, args)
+    adult = adult_list(args.state)
+    if adult is None:
+        raise SystemExit("adult list unavailable")
+    crawler = Crawler(db, big, adult, args)
     while True:
         hosts = pick(db, args.batch)
         if hosts:
@@ -464,7 +531,7 @@ def main():
             print("batch %d in %.0fs %s" % (len(hosts), time.time() - t0, dict(crawler.stats)), flush=True)
         last = float(meta(db, "built") or 0)
         if args.once or time.time() - last > args.publish_hours * 3600:
-            stats = build(db, big, out_dir, args.min_shard)
+            stats = build(db, big, crawler.adult, out_dir, args.min_shard)
             meta(db, "built", str(time.time()))
             db.commit()
             print("built", json.dumps(stats), flush=True)
@@ -474,6 +541,7 @@ def main():
                 load_seeds(db, os.path.join(args.repo, "src", "seeds"))
                 big = big_sites(args.state, args.big)
                 crawler.big = big
+                crawler.adult = adult_list(args.state) or crawler.adult
                 publish(args.repo, os.path.join(args.state, "pub"), out_dir, stats)
                 meta(db, "published", mark)
                 db.commit()

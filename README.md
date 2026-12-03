@@ -42,7 +42,7 @@ The crawler starts from the lists in `src/seeds/`:
 - `curlie-<lang>.txt`: sites from the [Curlie](https://curlie.org) directory in English, German, French, Spanish, Portuguese, Russian and Turkish
 - `manga-tr.txt`: Turkish manga and webtoon readers from the [Keiyoushi](https://github.com/keiyoushi/extensions-source) extension sources
 
-New sites are read in random order, so all languages grow together. Each site it reads adds the outside sites it links to. The 20,000 biggest sites on the [Tranco](https://tranco-list.eu) list are left out, along with social networks, parked domains and placeholder pages.
+New sites are read in random order, so all languages grow together. Each site it reads adds the outside sites it links to. The 20,000 biggest sites on the [Tranco](https://tranco-list.eu) list are left out, along with social networks, parked domains and placeholder pages. Hosts on the [UT1](https://dsi.ut-capitole.fr/blacklists/) blocklist are skipped before any request is made.
 
 For each site the crawler asks for `robots.txt` first and skips the site if it disallows `/`. Then it fetches the homepage and up to three category, tag or forum pages that `robots.txt` allows. Sites that answer with 403, 429 or 503, sites behind a JavaScript check and sites whose homepage is built by JavaScript are opened once more in headless Chrome. Requests identify themselves as `quietweb/1.0` with a link to this page.
 
