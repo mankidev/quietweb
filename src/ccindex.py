@@ -38,7 +38,7 @@ def patient(call, tries=6):
         try:
             return call()
         except Exception as e:
-            if attempt == tries - 1 or not re.search(r"503|429|slow down|timed? ?out|reset", str(e), re.I):
+            if attempt == tries - 1 or not re.search(r"50[0-9]|429|slow down|timed? ?out|reset|connection|http", str(e), re.I):
                 raise
             time.sleep(20 * (attempt + 1))
 
