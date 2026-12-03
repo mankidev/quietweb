@@ -33,10 +33,20 @@ def index_files(crawl_id):
     return [CC + p for p in gzip.decompress(raw).decode().split() if "/subset=warc/" in p]
 
 
+def patient(call, tries=6):
+    for attempt in range(tries):
+        try:
+            return call()
+        except Exception as e:
+            if attempt == tries - 1 or not re.search(r"503|429|slow down|timed? ?out|reset", str(e), re.I):
+                raise
+            time.sleep(20 * (attempt + 1))
+
+
 def record(row):
     url, name, offset, length = row
     req = Request(CC + name, headers={"Range": "bytes=%d-%d" % (offset, offset + length - 1), "User-Agent": crawl.UA})
-    raw = gzip.decompress(urlopen(req, timeout=60).read())
+    raw = gzip.decompress(patient(lambda: urlopen(req, timeout=60).read()))
     parts = raw.split(b"\r\n\r\n", 2)
     if len(parts) < 3:
         return url, ""
@@ -111,8 +121,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", default="/var/lib/quietweb")
     ap.add_argument("--crawl")
-    ap.add_argument("--threads", type=int, default=32)
-    ap.add_argument("--chunk", type=int, default=10)
+    ap.add_argument("--threads", type=int, default=16)
+    ap.add_argument("--chunk", type=int, default=1)
     ap.add_argument("--max-tags", type=int, default=3)
     ap.add_argument("--files", type=int, default=0)
     ap.add_argument("--force", action="store_true")
@@ -144,13 +154,13 @@ def main():
     t0 = time.time()
     for i in range(0, len(files), args.chunk):
         chunk = files[i:i + args.chunk]
-        found = con.execute("""
+        found = patient(lambda: con.execute("""
             select url_host_name, url_host_registered_domain, url_path, url, warc_filename, warc_record_offset,
                 warc_record_length, epoch(fetch_time)
             from read_parquet(?)
             where fetch_status = 200 and content_mime_detected = 'text/html' and url_query is null
               and (url_path = '/' or regexp_matches(url_path, ?))
-        """, [chunk, TAG_SQL]).fetchall()
+        """, [chunk, TAG_SQL]).fetchall())
         kinds, rows = {}, []
         for host, domain, *rest in found:
             if host not in kinds:
