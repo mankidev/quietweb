@@ -15,7 +15,7 @@ Restart=always
 RestartSec=60
 Nice=15
 IOSchedulingClass=idle
-MemoryMax=700M
+MemoryMax=850M
 LimitNOFILE=8192
 
 [Install]

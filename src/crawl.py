@@ -178,7 +178,7 @@ def is_big(host, big):
     return any(".".join(parts[i:]) in big for i in range(len(parts) - 1))
 
 
-def get(url, limit=1_500_000, timeout=6):
+def get(url, limit=1_000_000, timeout=6):
     r = urlopen(Request(url, headers={"User-Agent": UA, "Accept-Language": "tr,en;q=0.8", "Accept-Encoding": "gzip",
                                       "Accept": "text/html,*/*;q=0.8"}), timeout=timeout, context=ctx)
     raw = r.read(limit)
@@ -539,7 +539,7 @@ def main():
     ap.add_argument("--state", default="/var/lib/quietweb")
     ap.add_argument("--repo", default="/var/lib/quietweb/repo")
     ap.add_argument("--batch", type=int, default=3000)
-    ap.add_argument("--threads", type=int, default=100)
+    ap.add_argument("--threads", type=int, default=64)
     ap.add_argument("--browsers", type=int, default=1)
     ap.add_argument("--tag-pages", type=int, default=3)
     ap.add_argument("--min-shard", type=int, default=2000)

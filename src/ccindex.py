@@ -38,7 +38,8 @@ def patient(call, tries=6):
         try:
             return call()
         except Exception as e:
-            if attempt == tries - 1 or not re.search(r"50[0-9]|429|slow down|timed? ?out|reset|connection|http", str(e), re.I):
+            if attempt == tries - 1 or not re.search(r"50[0-9]|429|slow down|timed? ?out|reset|connection|http|pending query",
+                                                     str(e), re.I):
                 raise
             time.sleep(20 * (attempt + 1))
 
@@ -123,6 +124,31 @@ def process(db, adult_path, big, host, info, crawl_id, lock):
     return "adult" if adult else status
 
 
+def scan(con, chunk, adult_path, queued):
+    cursor = con.execute("""
+        select url_host_name, url_host_registered_domain, url_path, url, warc_filename, warc_record_offset,
+            warc_record_length, epoch(fetch_time)
+        from read_parquet(?)
+        where fetch_status = 200 and content_mime_detected = 'text/html' and url_query is null
+          and (url_path = '/' or regexp_matches(url_path, ?))
+    """, [chunk, TAG_SQL])
+    kinds, rows = {}, []
+    while True:
+        part = cursor.fetchmany(20000)
+        if not part:
+            return rows
+        for host, domain, *rest in part:
+            if host not in kinds:
+                if crawl.is_adult(host, adult_path) or crawl.is_adult(domain or host, adult_path):
+                    kinds[host] = "adult"
+                elif queued(crawl.base(host)):
+                    kinds[host] = "general"
+                else:
+                    kinds[host] = None
+            if kinds[host]:
+                rows.append((host, kinds[host], *rest))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", default="/var/lib/quietweb")
@@ -159,36 +185,18 @@ def main():
     lock = threading.Lock()
     totals = {}
     t0 = time.time()
-    for i in range(0, len(files), args.chunk):
+    done = int(crawl.meta(db, "cc_file:" + crawl_id) or 0) if not args.files else 0
+    for i in range(done, len(files), args.chunk):
         chunk = files[i:i + args.chunk]
-        cursor = patient(lambda: con.execute("""
-            select url_host_name, url_host_registered_domain, url_path, url, warc_filename, warc_record_offset,
-                warc_record_length, epoch(fetch_time)
-            from read_parquet(?)
-            where fetch_status = 200 and content_mime_detected = 'text/html' and url_query is null
-              and (url_path = '/' or regexp_matches(url_path, ?))
-        """, [chunk, TAG_SQL]))
-        kinds, rows = {}, []
-        while True:
-            part = cursor.fetchmany(20000)
-            if not part:
-                break
-            for host, domain, *rest in part:
-                if host not in kinds:
-                    if crawl.is_adult(host, adult_path) or crawl.is_adult(domain or host, adult_path):
-                        kinds[host] = "adult"
-                    elif queued(crawl.base(host)):
-                        kinds[host] = "general"
-                    else:
-                        kinds[host] = None
-                if kinds[host]:
-                    rows.append((host, kinds[host], *rest))
+        rows = patient(lambda: scan(con, chunk, adult_path, queued))
         hosts = pick(rows, args.max_tags)
         with ThreadPoolExecutor(args.threads) as ex:
             for result in ex.map(lambda kv: process(db, adult_path, big, kv[0], kv[1], crawl_id, lock), hosts.items()):
                 totals[result] = totals.get(result, 0) + 1
         with lock:
             db.commit()
+        if not args.files:
+            crawl.meta(db, "cc_file:" + crawl_id, str(i + len(chunk)))
         print("files %d/%d hosts %d in %.0fs %s" % (min(i + args.chunk, len(files)), len(files), len(hosts),
                                                      time.time() - t0, totals), flush=True)
     if not args.files:

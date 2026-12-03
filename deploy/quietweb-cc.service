@@ -6,6 +6,8 @@ After=network-online.target
 [Service]
 Slice=quietweb.slice
 Type=oneshot
+Restart=on-failure
+RestartSec=300
 User=quietweb
 Group=quietweb
 Environment="HOME=/var/lib/quietweb"
@@ -13,4 +15,4 @@ ExecStart=/var/lib/quietweb/venv/bin/python /var/lib/quietweb/repo/src/ccindex.p
 TimeoutStartSec=24h
 Nice=15
 IOSchedulingClass=idle
-MemoryMax=900M
+MemoryMax=650M
