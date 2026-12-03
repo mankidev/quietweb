@@ -134,30 +134,35 @@ def main():
     if args.files:
         files = files[:args.files]
     con = duckdb.connect()
-    con.execute("set memory_limit='700MB'; set threads=2")
-    con.execute("install httpfs; load httpfs; install sqlite; load sqlite")
-    con.execute("attach '%s' as ut (type sqlite, read_only)" % adult_path)
-    con.execute("attach '%s' as st (type sqlite, read_only)" % state_db)
-    con.execute("create table adult as select host from ut.adult")
-    con.execute("create table queue as select host from st.site where status is null or status in ('dead','blocked')")
-    con.execute("detach st")
-    print("crawl", crawl_id, "files", len(files), "queue", con.execute("select count(*) from queue").fetchone()[0],
-          flush=True)
+    con.execute("set memory_limit='500MB'; set threads=2; set preserve_insertion_order=false")
+    con.execute("install httpfs; load httpfs")
+    print("crawl", crawl_id, "files", len(files), flush=True)
+    queued = lambda h: db.execute("select 1 from site where host=? and (status is null or status in ('dead','blocked'))",
+                                  (h,)).fetchone() is not None
     lock = threading.Lock()
     totals = {}
     t0 = time.time()
     for i in range(0, len(files), args.chunk):
         chunk = files[i:i + args.chunk]
-        rows = con.execute("""
-            select url_host_name, case when url_host_registered_domain in (select host from adult)
-                or url_host_name in (select host from adult) then 'adult' else 'general' end,
-                url_path, url, warc_filename, warc_record_offset, warc_record_length, epoch(fetch_time)
+        found = con.execute("""
+            select url_host_name, url_host_registered_domain, url_path, url, warc_filename, warc_record_offset,
+                warc_record_length, epoch(fetch_time)
             from read_parquet(?)
             where fetch_status = 200 and content_mime_detected = 'text/html' and url_query is null
               and (url_path = '/' or regexp_matches(url_path, ?))
-              and (url_host_registered_domain in (select host from adult) or url_host_name in (select host from adult)
-                   or regexp_replace(url_host_name, '^www\\.', '') in (select host from queue))
         """, [chunk, TAG_SQL]).fetchall()
+        kinds, rows = {}, []
+        for host, domain, *rest in found:
+            if host not in kinds:
+                if crawl.is_adult(host, adult_path) or crawl.is_adult(domain or host, adult_path):
+                    kinds[host] = "adult"
+                elif queued(crawl.base(host)):
+                    kinds[host] = "general"
+                else:
+                    kinds[host] = None
+            if kinds[host]:
+                rows.append((host, kinds[host], *rest))
+        del found
         hosts = pick(rows, args.max_tags)
         with ThreadPoolExecutor(args.threads) as ex:
             for result in ex.map(lambda kv: process(db, adult_path, kv[0], kv[1], crawl_id, lock), hosts.items()):
