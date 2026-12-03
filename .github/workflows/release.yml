@@ -1,0 +1,29 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "index-*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish index
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sites=$(jq .sites stats.json)
+          built=$(jq -r .built stats.json)
+          gh release create "$TAG" index-*.tsv.gz stats.json \
+            --title "$sites sites" \
+            --notes "Built $built." \
+            --latest
+          gh release list --limit 100 --json tagName --jq '.[10:][].tagName' | while read -r old; do
+            gh release delete "$old" --yes --cleanup-tag
+          done

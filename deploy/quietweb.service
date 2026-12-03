@@ -1,0 +1,22 @@
+[Unit]
+Description=quietweb small web crawler
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=quietweb
+Group=quietweb
+Environment="GIT_SSH_COMMAND=ssh -i /var/lib/quietweb/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+ExecStartPre=-/usr/bin/git -C /var/lib/quietweb/repo pull -q --rebase
+ExecStart=/usr/bin/python3 -I /var/lib/quietweb/repo/src/crawl.py --state /var/lib/quietweb --repo /var/lib/quietweb/repo
+Restart=always
+RestartSec=60
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=100%
+MemoryMax=1500M
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target
