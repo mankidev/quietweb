@@ -151,7 +151,7 @@ def main():
         rows = con.execute("""
             select url_host_name, case when url_host_registered_domain in (select host from adult)
                 or url_host_name in (select host from adult) then 'adult' else 'general' end,
-                url_path, url, warc_filename, warc_record_offset, warc_record_length, fetch_time
+                url_path, url, warc_filename, warc_record_offset, warc_record_length, epoch(fetch_time)
             from read_parquet(?)
             where fetch_status = 200 and content_mime_detected = 'text/html' and url_query is null
               and (url_path = '/' or regexp_matches(url_path, ?))
