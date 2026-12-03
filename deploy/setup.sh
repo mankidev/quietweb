@@ -9,6 +9,8 @@ if [ ! -d repo ]; then
   sudo -u quietweb git -C repo config user.name quietweb-crawler
   sudo -u quietweb git -C repo config user.email quietweb-crawler@users.noreply.github.com
 fi
-install -m 644 repo/deploy/quietweb.service /etc/systemd/system/
+[ -d venv ] || sudo -u quietweb python3 -m venv venv
+sudo -u quietweb venv/bin/pip install -q duckdb==1.4.1
+install -m 644 repo/deploy/quietweb.slice repo/deploy/quietweb.service repo/deploy/quietweb-cc.service repo/deploy/quietweb-cc.timer /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now quietweb.service
+systemctl enable --now quietweb.service quietweb-cc.timer

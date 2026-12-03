@@ -1,0 +1,16 @@
+[Unit]
+Description=quietweb Common Crawl reader
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Slice=quietweb.slice
+Type=oneshot
+User=quietweb
+Group=quietweb
+Environment="HOME=/var/lib/quietweb"
+ExecStart=/var/lib/quietweb/venv/bin/python /var/lib/quietweb/repo/src/ccindex.py --state /var/lib/quietweb
+TimeoutStartSec=24h
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=700M

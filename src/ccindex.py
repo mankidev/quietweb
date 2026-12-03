@@ -77,7 +77,7 @@ def pick(rows, max_tags):
     return {k: v for k, v in hosts.items() if v["home"] is not None}
 
 
-def process(db, adult_path, host, info, crawl_id, lock):
+def process(db, adult_path, big, host, info, crawl_id, lock):
     try:
         url, body = record(info["home"][1:])
     except Exception:
@@ -100,6 +100,8 @@ def process(db, adult_path, host, info, crawl_id, lock):
             _, sub_title, _, _, sub_text, _, _, _ = crawl.extract(sub_url, sub)
             extra.append((sub_title, sub_text[:6000]))
     terms = crawl.count_terms(host, title, desc, text, anchors, extra)
+    fresh = [(l, "link") for l in links if not crawl.SKIP.search(l) and not crawl.is_big(l, big)
+             and not crawl.is_adult(l, adult_path)][:30]
     adult = info["kind"] == "adult" or crawl.is_adult(host, adult_path) or crawl.ADULT_TEXT.search(title + " " + desc)
     now = int(time.time())
     with lock:
@@ -110,6 +112,10 @@ def process(db, adult_path, host, info, crawl_id, lock):
             if info["kind"] != "adult":
                 db.execute("update site set status='adult', checked=?, via='cc' where host=?", (now, host))
         else:
+            if status == "ok" and fresh:
+                db.execute("begin")
+                db.executemany("insert or ignore into site (host, src) values (?, ?)", fresh)
+                db.execute("commit")
             db.execute("update site set status=?, checked=?, via='cc', title=?, descr=?, lang=?, terms=? "
                        "where host=? and (status is null or status in ('dead','blocked') or checked < ?)",
                        (status, now, title, desc, lang,
@@ -121,7 +127,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", default="/var/lib/quietweb")
     ap.add_argument("--crawl")
-    ap.add_argument("--threads", type=int, default=16)
+    ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--chunk", type=int, default=1)
     ap.add_argument("--max-tags", type=int, default=3)
     ap.add_argument("--files", type=int, default=0)
@@ -140,11 +146,12 @@ def main():
     adult_path = crawl.adult_list(args.state)
     if adult_path is None:
         raise SystemExit("adult list unavailable")
+    big = crawl.big_sites(args.state, 20000)
     files = index_files(crawl_id)
     if args.files:
         files = files[:args.files]
     con = duckdb.connect()
-    con.execute("set memory_limit='500MB'; set threads=2; set preserve_insertion_order=false")
+    con.execute("set memory_limit='350MB'; set threads=2; set preserve_insertion_order=false")
     con.execute("install httpfs; load httpfs")
     print("crawl", crawl_id, "files", len(files), flush=True)
     queued = lambda h: db.execute("select 1 from site where host=? and (status is null or status in ('dead','blocked'))",
@@ -175,7 +182,7 @@ def main():
         del found
         hosts = pick(rows, args.max_tags)
         with ThreadPoolExecutor(args.threads) as ex:
-            for result in ex.map(lambda kv: process(db, adult_path, kv[0], kv[1], crawl_id, lock), hosts.items()):
+            for result in ex.map(lambda kv: process(db, adult_path, big, kv[0], kv[1], crawl_id, lock), hosts.items()):
                 totals[result] = totals.get(result, 0) + 1
         with lock:
             db.commit()

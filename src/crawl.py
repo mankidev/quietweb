@@ -539,7 +539,7 @@ def main():
     ap.add_argument("--repo", default="/var/lib/quietweb/repo")
     ap.add_argument("--batch", type=int, default=3000)
     ap.add_argument("--threads", type=int, default=100)
-    ap.add_argument("--browsers", type=int, default=2)
+    ap.add_argument("--browsers", type=int, default=1)
     ap.add_argument("--tag-pages", type=int, default=3)
     ap.add_argument("--min-shard", type=int, default=2000)
     ap.add_argument("--queue", type=int, default=300000)

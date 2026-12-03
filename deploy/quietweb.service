@@ -4,6 +4,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
+Slice=quietweb.slice
 Type=simple
 User=quietweb
 Group=quietweb
@@ -14,8 +15,7 @@ Restart=always
 RestartSec=60
 Nice=15
 IOSchedulingClass=idle
-CPUQuota=100%
-MemoryMax=1500M
+MemoryMax=900M
 LimitNOFILE=8192
 
 [Install]

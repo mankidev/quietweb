@@ -1,0 +1,7 @@
+[Unit]
+Description=quietweb resource limits
+
+[Slice]
+MemoryHigh=1000M
+MemoryMax=1200M
+CPUQuota=100%
