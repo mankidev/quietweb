@@ -1,0 +1,15 @@
+{
+ "sites": 1351,
+ "files": {
+  "index-other.tsv.gz": 1351
+ },
+ "hosts": {
+  "blocked": 266,
+  "dead": 1214,
+  "ok": 1445,
+  "optout": 29,
+  "parked": 46,
+  "queued": 33467
+ },
+ "built": "2026-12-03T10:05:53Z"
+}
