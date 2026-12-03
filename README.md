@@ -39,10 +39,10 @@ Keywords are lowercase with accents removed (`ı` becomes `i`, `ş` becomes `s`)
 
 The crawler starts from the lists in `src/seeds/`:
 
-- `curlie-tr.txt`: Turkish sites from the [Curlie](https://curlie.org) directory
+- `curlie-<lang>.txt`: sites from the [Curlie](https://curlie.org) directory in English, German, French, Spanish, Portuguese, Russian and Turkish
 - `manga-tr.txt`: Turkish manga and webtoon readers from the [Keiyoushi](https://github.com/keiyoushi/extensions-source) extension sources
 
-Each site it reads adds the outside sites it links to. The 20,000 biggest sites on the [Tranco](https://tranco-list.eu) list are left out, along with social networks, parked domains and placeholder pages.
+New sites are read in random order, so all languages grow together. Each site it reads adds the outside sites it links to. The 20,000 biggest sites on the [Tranco](https://tranco-list.eu) list are left out, along with social networks, parked domains and placeholder pages.
 
 For each site the crawler asks for `robots.txt` first and skips the site if it disallows `/`. Then it fetches the homepage and up to three category, tag or forum pages that `robots.txt` allows. Sites that answer with 403, 429 or 503, sites behind a JavaScript check and sites whose homepage is built by JavaScript are opened once more in headless Chrome. Requests identify themselves as `quietweb/1.0` with a link to this page.
 
@@ -68,4 +68,4 @@ This reads 500 sites, writes the index to `state/out/` and stops. Without `--onc
 
 Code: MIT. Index files: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-The seed list `curlie-tr.txt` holds hosts from Curlie, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/): With content from Curlie.org - the largest human-edited directory of the web. Contribute by submitting a website or becoming an editor.
+The `curlie-*.txt` seed lists hold hosts from Curlie, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/): With content from Curlie.org - the largest human-edited directory of the web. Contribute by submitting a website or becoming an editor.

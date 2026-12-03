@@ -244,7 +244,7 @@ def count_terms(host, title, desc, text, anchors, extra):
         tf[w] += 1
     for w in words(host.split(".")[0]):
         tf[w] += 4
-    return dict(tf.most_common(200))
+    return dict(tf.most_common(150))
 
 
 class Crawler:
@@ -333,7 +333,7 @@ class Crawler:
 
 def pick(db, n):
     now = int(time.time())
-    rows = db.execute("select host from site where status is null order by rowid limit ?", (n,)).fetchall()
+    rows = db.execute("select host from site where status is null order by random() limit ?", (n,)).fetchall()
     if len(rows) < n:
         rows += db.execute("select host from site where status in ('ok','parked') and checked < ? "
                            "order by checked limit ?", (now - 30 * DAY, n - len(rows))).fetchall()
