@@ -1,0 +1,24 @@
+{
+ "sites": 297767,
+ "files": {
+  "index-en.tsv.gz": 157494,
+  "index-other.tsv.gz": 45873,
+  "index-de.tsv.gz": 43002,
+  "index-fr.tsv.gz": 14967,
+  "index-tr.tsv.gz": 14751,
+  "index-es.tsv.gz": 11837,
+  "index-adult.tsv.gz": 11685,
+  "index-ru.tsv.gz": 7164,
+  "index-it.tsv.gz": 2679
+ },
+ "hosts": {
+  "adult": 563,
+  "blocked": 12068,
+  "dead": 62364,
+  "ok": 309860,
+  "optout": 4975,
+  "parked": 18555,
+  "queued": 1318496
+ },
+ "built": "2026-12-04T16:24:27Z"
+}
